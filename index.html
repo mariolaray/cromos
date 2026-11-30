@@ -161,6 +161,9 @@ const RCOL={comun:'#cfd5df',rara:'#3b82ff',epica:'#a855f7',leyenda:'#f5c242'};
 const RORD=['comun','rara','epica','leyenda'];
 const PACK_SIZE=5,MORNING=3,AFTERNOON=3,AFT_HOUR=15,DAY_START=6;
 const KEY='cromos_futbol_v1';
+/* Equipos de la temporada actual. El plan gratis de la API solo da temporadas antiguas, así que la lista se corrige con esto. */
+const CUR={140:{country:'Spain',season:'2026/27',teams:[['alaves'],['athletic'],['atletico'],['barcelona'],['celta'],['deportivo','Deportivo','coruna'],['elche'],['espanyol'],['getafe'],['levante','Levante','levante'],['malaga','Malaga','malaga'],['osasuna'],['racing','Racing','santander'],['real madrid'],['real sociedad'],['betis'],['sevilla'],['valencia'],['villarreal'],['rayo']]}};
+const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -217,14 +220,21 @@ async function loadLeague(lid){
  busy=true;const meta=LEAGUES.find(l=>l.id===lid);
  try{
   prog(0,`Buscando equipos de ${meta.n}…`);
-  const{s,t}=await findSeason(lid);const N=t.length+3,teams=[],players={};
-  for(let i=0;i<t.length;i++){const tm=t[i].team;prog(i/N,`Plantilla ${i+1}/${t.length}: ${tm.name}`);
+  const{s,t}=await findSeason(lid),stale=s<curSeason();let list=t.map(x=>x.team);
+  if(CUR[lid]){const C=CUR[lid],kept=[];
+   for(const[key,q0,inc0]of C.teams){const q=q0||key,inc=inc0||key;let tm=list.find(x=>norm(x.name).includes(key));
+    if(!tm&&q){prog(0,`Buscando ${q}…`);try{const r=await api(`teams?search=${encodeURIComponent(q)}&country=${C.country}`);
+     tm=r.map(x=>x.team).filter(x=>norm(x.name).includes(inc)&&!/( w| ii| b| u\d\d)$/.test(norm(x.name))&&!/women|fem/.test(norm(x.name))).sort((a,b)=>a.name.length-b.name.length)[0]}catch(e){if(e.api&&e.api.requests)throw e}}
+    if(tm&&!kept.some(k=>k.id===tm.id))kept.push(tm)}
+   if(kept.length>=18)list=kept}
+  const N=list.length+3,teams=[],players={};
+  for(let i=0;i<list.length;i++){const tm=list[i];prog(i/N,`Plantilla ${i+1}/${list.length}: ${tm.name}`);
    let sq=[];try{const r=await api(`players/squads?team=${tm.id}`);sq=(r[0]&&r[0].players)||[]}catch(e){if(e.api&&e.api.requests)throw e}
    const team={id:tm.id,name:tm.name,logo:tm.logo,color:`hsl(${(tm.id*47)%360} 55% 30%)`,formation:null,xi:[],squad:[]};
    sq.forEach(p=>{if(players[p.id])return;players[p.id]={id:p.id,name:p.name,number:p.number,pos:PORD.includes(p.position)?p.position:'Midfielder',age:p.age,photo:p.photo,teamId:tm.id,r:'comun'};team.squad.push(p.id)});
    teams.push(team)}
-  prog(t.length/N,'Alineaciones del último partido…');
-  try{const fx=await api(`fixtures?league=${lid}&season=${s}&last=20`),pick={};
+  prog(list.length/N,'Alineaciones del último partido…');
+  if(!stale)try{const fx=await api(`fixtures?league=${lid}&season=${s}&last=20`),pick={};
    fx.forEach(f=>[f.teams.home.id,f.teams.away.id].forEach(id=>{if(!pick[id]||f.fixture.timestamp>pick[id].ts)pick[id]={id:f.fixture.id,ts:f.fixture.timestamp}}));
    const ids=[...new Set(Object.values(pick).map(x=>x.id))];
    for(let i=0;i<ids.length;i+=20){const det=await api(`fixtures?ids=${ids.slice(i,i+20).join('-')}`);
@@ -232,14 +242,14 @@ async function loadLeague(lid){
      const xi=[];(lu.startXI||[]).forEach(o=>{const pl=o.player;if(!players[pl.id]||!pl.grid)return;const[row,col]=pl.grid.split(':').map(Number);xi.push({pid:pl.id,row,col})});
      if(xi.length>=8&&lu.formation){team.formation=lu.formation;team.xi=xi;team.real=true}}))}
   }catch(e){if(e.api&&e.api.requests)throw e}
-  prog((t.length+2)/N,'Buscando las estrellas…');
+  prog((list.length+2)/N,'Buscando las estrellas…');
   const star=new Set(),epic=new Set();
-  try{(await api(`players/topscorers?league=${lid}&season=${s}`)).slice(0,20).forEach(x=>star.add(x.player.id))}catch(e){}
-  try{(await api(`players/topassists?league=${lid}&season=${s}`)).slice(0,20).forEach(x=>epic.add(x.player.id))}catch(e){}
+  if(!stale)try{(await api(`players/topscorers?league=${lid}&season=${s}`)).slice(0,20).forEach(x=>star.add(x.player.id))}catch(e){}
+  if(!stale)try{(await api(`players/topassists?league=${lid}&season=${s}`)).slice(0,20).forEach(x=>epic.add(x.player.id))}catch(e){}
   teams.forEach(tm=>{if(!tm.squad.length)return;if(!tm.xi.length)autoXI(tm,players);else fillXI(tm,players);tm.xi.forEach(x=>players[x.pid].r='rara')});
   let st=0;Object.values(players).forEach(p=>{if(star.has(p.id)){p.r='leyenda';st++}else if(epic.has(p.id))p.r='epica'});
   if(!st)teams.forEach(tm=>{const a=tm.xi.filter(x=>x.row===formRows(tm.formation).length);if(a[0])players[a[0].pid].r='leyenda';const m=tm.xi.find(x=>x.row===3);if(m&&players[m.pid].r!=='leyenda')players[m.pid].r='epica'});
-  S.leagues[lid]={id:lid,name:meta.n,season:s,loadedAt:Date.now(),teams:teams.filter(x=>x.squad.length),players};
+  S.leagues[lid]={id:lid,name:meta.n,season:s,label:CUR[lid]?CUR[lid].season:null,loadedAt:Date.now(),teams:teams.filter(x=>x.squad.length),players};
   if(S.leagues.demo){delete S.leagues.demo;S.owned={};S.pasted={};S.pending=[];S.repes=0}
   save();idx();prog(1,`${meta.n} lista: ${Object.keys(players).length} jugadores`);toast(`${meta.n} descargada`);setTimeout(()=>$('#dl').classList.add('hide'),2500);
  }catch(e){prog(null,'Error: '+e.message);setTimeout(()=>$('#dl').classList.add('hide'),9000)}
@@ -347,8 +357,10 @@ function vAjustes(){return`<div class="wrap"><h1>Ajustes</h1>
  <input id="k" type="password" autocomplete="off" placeholder="Pega aquí tu clave" value="${esc(S.key)}">
  <div class="row2" style="margin-top:10px"><button class="btn pri" data-act="savekey">${S.leagues[140]?'Guardar clave':'Guardar y descargar LaLiga'}</button></div>
  <h2>Ligas</h2>${LEAGUES.map((l,i)=>{const L=S.leagues[l.id],lock=i>S.unlocked;
- return`<div class="panel row2" style="margin-bottom:8px"><div style="flex:1"><b>${l.n}</b><div class="small mute">${lock?'Bloqueada: completa el 80% de la anterior':L?`${Object.keys(L.players).length} jugadores · temporada ${L.season}/${String(L.season+1).slice(2)} · ${new Date(L.loadedAt).toLocaleDateString('es-ES')}`:'Sin descargar'}</div></div>${!lock&&S.key?`<button class="btn sm" data-act="dl" data-l="${l.id}">${L?'Actualizar':'Descargar'}</button>`:''}</div>`}).join('')}
+ return`<div class="panel row2" style="margin-bottom:8px"><div style="flex:1"><b>${l.n}</b><div class="small mute">${lock?'Bloqueada: completa el 80% de la anterior':L?`${Object.keys(L.players).length} jugadores · temporada ${L.label||`${L.season}/${String(L.season+1).slice(2)}`} · ${new Date(L.loadedAt).toLocaleDateString('es-ES')}`:'Sin descargar'}</div></div>${!lock&&S.key?`<button class="btn sm" data-act="dl" data-l="${l.id}">${L?'Actualizar':'Descargar'}</button>`:''}</div>`}).join('')}
  <p class="small mute">Actualizar recoge los fichajes y la última alineación sin borrar tus cromos.</p>
+ <h2>Copia de seguridad</h2><p class="small mute">Guarda tu colección en un archivo (Descargas) para recuperarla si borras Chrome o cambias de móvil. Tu clave de la API no se incluye.${S.lastBackup?` Última copia: ${new Date(S.lastBackup).toLocaleDateString('es-ES')}.`:' Aún no has hecho ninguna.'}</p>
+ <div class="row2"><button class="btn pri" data-act="backup">Guardar copia</button><label class="btn" style="display:inline-flex;align-items:center">Restaurar copia<input type="file" id="restore" accept=".json,application/json" style="display:none"></label></div>
  <h2>Colección</h2><p class="small mute">${S.packs} sobres abiertos.</p><button class="btn ghost" data-act="reset">${resetArm?'Toca otra vez para borrar la colección':'Empezar la colección de cero'}</button></div>`}
 function render(){idx();if(!Object.keys(S.leagues).length){S.leagues.demo=makeDemo();save();idx()}
  $('#app').innerHTML=view==='pegar'?vPegar():view==='album'?vAlbum():view==='team'?vTeam():view==='ajustes'?vAjustes():vSobres();
@@ -385,12 +397,23 @@ document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g
   modal(`<h2>Elige un cromo</h2><div class="list">${un.map(id=>`<button data-pick="${id}"><b>${esc(P[id].name)}</b> <span class="mute small">· ${esc(P[id].number??'')} ${POS[P[id].pos]} · ${esc(T[P[id].teamId].name)}</span></button>`).join('')}</div><button class="btn ghost" data-act="close">Cancelar</button>`)}
  else if(act==='savekey'){S.key=$('#k').value.trim();save();if(!S.key){toast('Clave borrada');render();return}toast('Clave guardada');if(!S.leagues[140])loadLeague(140);else render()}
  else if(act==='dl')loadLeague(+a.dataset.l);
+ else if(act==='backup')backup();
  else if(act==='reset'){if(!resetArm){resetArm=1;render();setTimeout(()=>{resetArm=0;if(view==='ajustes')render()},4000);return}
   resetArm=0;Object.assign(S,{owned:{},pasted:{},pending:[],repes:0,extra:0,unlocked:0,packs:0,opened:{}});sel=null;save();render();toast('Colección vacía')}});
+function backup(){const data=Object.assign({},S,{key:''});data.app='cromos';data.version=1;data.savedAt=Date.now();
+ const d=new Date(),name=`cromos-copia-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`;
+ try{const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  S.lastBackup=Date.now();save();render();toast('Copia guardada en Descargas')}catch(e){toast('No se pudo guardar la copia')}}
+document.addEventListener('change',e=>{if(e.target.id!=='restore'||!e.target.files[0])return;const f=e.target.files[0];
+ f.text().then(t=>{const j=JSON.parse(t);if(j.app!=='cromos'||!j.leagues||!j.owned)throw 0;const key=S.key;
+  S=Object.assign(blank(),j,{key:key||''});delete S.app;delete S.version;delete S.savedAt;sel=null;save();render();toast(`Colección restaurada (${Object.keys(S.owned).length} cromos)`)})
+ .catch(()=>toast('Ese archivo no es una copia de la app'));e.target.value=''});
+setTimeout(()=>{if(Object.keys(S.owned).length>20&&(!S.lastBackup||Date.now()-S.lastBackup>7*864e5))toast('Hace tiempo que no guardas copia: Ajustes → Guardar copia')},3000);
 function showCard(id){const p=P[id],t=T[p.teamId];modal(`<div class="big">${cardHTML(p)}</div><div class="info"><h2 style="margin:0">${esc(p.name)}</h2><p class="mute">${PNAME[p.pos].slice(0,-1)} · ${esc(t.name)}${p.age?` · ${esc(p.age)} años`:''}${S.owned[id]>1?` · ${S.owned[id]-1} repe${S.owned[id]>2?'s':''}`:''}</p><p class="small mute">Toca fuera para cerrar</p></div>`)}
 document.addEventListener('error',e=>{const t=e.target;if(t.tagName!=='IMG')return;if(t.classList.contains('ph'))t.outerHTML=SIL;else if(t.classList.contains('lg'))t.style.visibility='hidden'},true);
 document.addEventListener('pointermove',e=>{const c=e.target.closest('.card');if(!c)return;const r=c.getBoundingClientRect();c.style.setProperty('--mx',((e.clientX-r.left)/r.width*100)+'%');c.style.setProperty('--my',((e.clientY-r.top)/r.height*100)+'%')});
 window.addEventListener('deviceorientation',e=>{if(e.gamma==null)return;const s=document.documentElement.style;s.setProperty('--mx',(50+e.gamma*1.6)+'%');s.setProperty('--my',(50+(e.beta-45)*1.4)+'%')});
+if(!S.gift1){S.gift1=1;S.extra+=10;save();setTimeout(()=>toast('¡Regalo de estreno: 10 sobres extra!'),600)}
 setInterval(()=>{if(view==='sobres'&&$('#ov').classList.contains('hide'))render()},60000);
 render();
 }

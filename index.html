@@ -162,7 +162,7 @@ const RORD=['comun','rara','epica','leyenda'];
 const PACK_SIZE=5,MORNING=3,AFTERNOON=3,AFT_HOUR=15,DAY_START=6;
 const KEY='cromos_futbol_v1';
 /* Equipos de la temporada actual. El plan gratis de la API solo da temporadas antiguas, así que la lista se corrige con esto. */
-const CUR={140:{country:'Spain',season:'2026/27',teams:[['alaves'],['athletic'],['atletico'],['barcelona'],['celta'],['deportivo','Deportivo','coruna'],['elche'],['espanyol'],['getafe'],['levante','Levante','levante'],['malaga','Malaga','malaga'],['osasuna'],['racing','Racing','santander'],['real madrid'],['real sociedad'],['betis'],['sevilla'],['valencia'],['villarreal'],['rayo']]}};
+const CUR={140:{country:'Spain',season:'2026/27',teams:[['alaves',542,'Alaves'],['athletic',531,'Athletic Club'],['atletico',530,'Atletico Madrid'],['barcelona',529,'Barcelona'],['celta',538,'Celta Vigo'],['deportivo',0,'Deportivo La Coruna','coruna'],['elche',797,'Elche'],['espanyol',540,'Espanyol'],['getafe',546,'Getafe'],['levante',539,'Levante'],['malaga',0,'Malaga','malaga'],['osasuna',727,'Osasuna'],['racing',0,'Racing Santander','santander'],['real madrid',541,'Real Madrid'],['real sociedad',548,'Real Sociedad'],['betis',543,'Real Betis'],['sevilla',536,'Sevilla'],['valencia',532,'Valencia'],['villarreal',533,'Villarreal'],['rayo',728,'Rayo Vallecano']]}};
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -221,15 +221,19 @@ async function loadLeague(lid){
  try{
   prog(0,`Buscando equipos de ${meta.n}…`);
   const{s,t}=await findSeason(lid),stale=s<curSeason();let list=t.map(x=>x.team);
+  const missing=[];
   if(CUR[lid]){const C=CUR[lid],kept=[];
-   for(const[key,q0,inc0]of C.teams){const q=q0||key,inc=inc0||key;let tm=list.find(x=>norm(x.name).includes(key));
-    if(!tm&&q){prog(0,`Buscando ${q}…`);try{const r=await api(`teams?search=${encodeURIComponent(q)}&country=${C.country}`);
-     tm=r.map(x=>x.team).filter(x=>norm(x.name).includes(inc)&&!/( w| ii| b| u\d\d)$/.test(norm(x.name))&&!/women|fem/.test(norm(x.name))).sort((a,b)=>a.name.length-b.name.length)[0]}catch(e){if(e.api&&e.api.requests)throw e}}
-    if(tm&&!kept.some(k=>k.id===tm.id))kept.push(tm)}
-   if(kept.length>=18)list=kept}
+   for(const[key,fid,label,inc]of C.teams){let tm=list.find(x=>norm(x.name).includes(key));
+    if(!tm&&fid)tm={id:fid,name:label,logo:`https://media.api-sports.io/football/teams/${fid}.png`};
+    if(!tm){for(const q of[label,label.split(' ')[0]]){prog(0,`Buscando ${label}…`);
+      try{const r=await api(`teams?search=${encodeURIComponent(q)}`);
+       tm=r.map(x=>x.team).filter(x=>(x.country||'Spain')==='Spain'&&norm(x.name).includes(inc||key)&&!/( w| ii| b| u\d\d)$/.test(norm(x.name))&&!/women|fem/.test(norm(x.name))).sort((a,b)=>a.name.length-b.name.length)[0]}catch(e){if(e.api&&e.api.requests)throw e}
+      if(tm)break}}
+    if(tm&&!kept.some(k=>k.id===tm.id))kept.push(tm);else if(!tm)missing.push(label)}
+   list=kept}
   const N=list.length+3,teams=[],players={},fails=[];
   for(let i=0;i<list.length;i++){const tm=list[i];prog(i/N,`Plantilla ${i+1}/${list.length}: ${tm.name}`);
-   let sq=[],why='';for(let k=0;k<2&&!sq.length;k++){try{const r=await api(`players/squads?team=${tm.id}`);sq=(r[0]&&r[0].players)||[];if(!sq.length)why='sin plantilla en la API'}catch(e){if(e.api&&e.api.requests)throw e;why=e.message;await sleep(8000)}}
+   let sq=[],why='';for(let k=0;k<2&&!sq.length;k++){try{const r=await api(`players/squads?team=${tm.id}`);sq=(r[0]&&r[0].players)||[];if(r[0]&&r[0].team){tm.name=r[0].team.name||tm.name;tm.logo=r[0].team.logo||tm.logo}if(!sq.length)why='sin plantilla en la API'}catch(e){if(e.api&&e.api.requests)throw e;why=e.message;await sleep(8000)}}
    const prevL=S.leagues[lid],prevT=prevL&&prevL.teams.find(x=>x.id===tm.id);
    if(!sq.length&&prevT){prevT.squad.forEach(id=>{const p=prevL.players[id];if(p&&!players[id])players[id]=Object.assign({},p,{r:'comun'})});}
    if(!sq.length)fails.push(`${tm.name} (${why||'error'})`);
@@ -256,8 +260,8 @@ async function loadLeague(lid){
   S.leagues[lid]={id:lid,name:meta.n,season:s,label:CUR[lid]?CUR[lid].season:null,loadedAt:Date.now(),teams:teams.filter(x=>x.squad.length),players};
   if(S.leagues.demo){delete S.leagues.demo;S.owned={};S.pasted={};S.pending=[];S.repes=0}
   save();idx();const tn=S.leagues[lid].teams.length;
-  prog(1,`${meta.n} lista: ${tn} equipos, ${Object.keys(players).length} jugadores`+(fails.length?`. Sin plantilla: ${fails.join(', ')}. Pulsa Actualizar otra vez más tarde.`:''));
-  toast(`${meta.n}: ${tn} equipos`);setTimeout(()=>$('#dl').classList.add('hide'),fails.length?20000:4000);
+  prog(1,`${meta.n} lista: ${tn} equipos, ${Object.keys(players).length} jugadores`+(missing.length?`. No encontrados: ${missing.join(', ')}.`:'')+(fails.length?`. Sin plantilla: ${fails.join(', ')}. Pulsa Actualizar otra vez más tarde.`:''));
+  toast(`${meta.n}: ${tn} equipos`);setTimeout(()=>$('#dl').classList.add('hide'),fails.length||missing.length?25000:4000);
  }catch(e){prog(null,'Error: '+e.message);setTimeout(()=>$('#dl').classList.add('hide'),9000)}
  busy=false;render()}
 

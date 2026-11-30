@@ -204,9 +204,9 @@ async function api(path){
   const j=await res.json().catch(()=>({}));
   let e=j.errors;if(Array.isArray(e))e=e.length?{x:e[0]}:null;
   if(e&&Object.keys(e).length){
-   if(e.rateLimit||res.status===429){prog(null,'Límite por minuto de la API: espero 60 s y sigo…');await sleep(61000);continue}
+   if(e.rateLimit||res.status===429||/too many|per minute/i.test(Object.values(e).join(' '))){prog(null,'Límite por minuto de la API: espero 60 s y sigo…');await sleep(61000);continue}
    const err=new Error(Object.values(e).join(' '));err.api=e;throw err}
-  await sleep(2300);return j.response||[]}
+  await sleep(6500);return j.response||[]}
  throw new Error('La API no responde, inténtalo más tarde')}
 function curSeason(){const d=new Date();return d.getMonth()>=6?d.getFullYear():d.getFullYear()-1}
 async function findSeason(lid){let s=curSeason();
@@ -227,11 +227,15 @@ async function loadLeague(lid){
      tm=r.map(x=>x.team).filter(x=>norm(x.name).includes(inc)&&!/( w| ii| b| u\d\d)$/.test(norm(x.name))&&!/women|fem/.test(norm(x.name))).sort((a,b)=>a.name.length-b.name.length)[0]}catch(e){if(e.api&&e.api.requests)throw e}}
     if(tm&&!kept.some(k=>k.id===tm.id))kept.push(tm)}
    if(kept.length>=18)list=kept}
-  const N=list.length+3,teams=[],players={};
+  const N=list.length+3,teams=[],players={},fails=[];
   for(let i=0;i<list.length;i++){const tm=list[i];prog(i/N,`Plantilla ${i+1}/${list.length}: ${tm.name}`);
-   let sq=[];try{const r=await api(`players/squads?team=${tm.id}`);sq=(r[0]&&r[0].players)||[]}catch(e){if(e.api&&e.api.requests)throw e}
+   let sq=[],why='';for(let k=0;k<2&&!sq.length;k++){try{const r=await api(`players/squads?team=${tm.id}`);sq=(r[0]&&r[0].players)||[];if(!sq.length)why='sin plantilla en la API'}catch(e){if(e.api&&e.api.requests)throw e;why=e.message;await sleep(8000)}}
+   const prevL=S.leagues[lid],prevT=prevL&&prevL.teams.find(x=>x.id===tm.id);
+   if(!sq.length&&prevT){prevT.squad.forEach(id=>{const p=prevL.players[id];if(p&&!players[id])players[id]=Object.assign({},p,{r:'comun'})});}
+   if(!sq.length)fails.push(`${tm.name} (${why||'error'})`);
    const team={id:tm.id,name:tm.name,logo:tm.logo,color:`hsl(${(tm.id*47)%360} 55% 30%)`,formation:null,xi:[],squad:[]};
    sq.forEach(p=>{if(players[p.id])return;players[p.id]={id:p.id,name:p.name,number:p.number,pos:PORD.includes(p.position)?p.position:'Midfielder',age:p.age,photo:p.photo,teamId:tm.id,r:'comun'};team.squad.push(p.id)});
+   if(!sq.length&&prevT)team.squad=prevT.squad.filter(id=>players[id]);
    teams.push(team)}
   prog(list.length/N,'Alineaciones del último partido…');
   if(!stale)try{const fx=await api(`fixtures?league=${lid}&season=${s}&last=20`),pick={};
@@ -251,7 +255,9 @@ async function loadLeague(lid){
   if(!st)teams.forEach(tm=>{const a=tm.xi.filter(x=>x.row===formRows(tm.formation).length);if(a[0])players[a[0].pid].r='leyenda';const m=tm.xi.find(x=>x.row===3);if(m&&players[m.pid].r!=='leyenda')players[m.pid].r='epica'});
   S.leagues[lid]={id:lid,name:meta.n,season:s,label:CUR[lid]?CUR[lid].season:null,loadedAt:Date.now(),teams:teams.filter(x=>x.squad.length),players};
   if(S.leagues.demo){delete S.leagues.demo;S.owned={};S.pasted={};S.pending=[];S.repes=0}
-  save();idx();prog(1,`${meta.n} lista: ${Object.keys(players).length} jugadores`);toast(`${meta.n} descargada`);setTimeout(()=>$('#dl').classList.add('hide'),2500);
+  save();idx();const tn=S.leagues[lid].teams.length;
+  prog(1,`${meta.n} lista: ${tn} equipos, ${Object.keys(players).length} jugadores`+(fails.length?`. Sin plantilla: ${fails.join(', ')}. Pulsa Actualizar otra vez más tarde.`:''));
+  toast(`${meta.n}: ${tn} equipos`);setTimeout(()=>$('#dl').classList.add('hide'),fails.length?20000:4000);
  }catch(e){prog(null,'Error: '+e.message);setTimeout(()=>$('#dl').classList.add('hide'),9000)}
  busy=false;render()}
 

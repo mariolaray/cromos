@@ -164,6 +164,37 @@ const KEY='cromos_futbol_v1';
 /* Equipos de la temporada actual. El plan gratis de la API solo da temporadas antiguas, así que la lista se corrige con esto. */
 const CUR={140:{country:'Spain',season:'2026/27',teams:[['alaves',542,'Alaves'],['athletic',531,'Athletic Club'],['atletico',530,'Atletico Madrid'],['barcelona',529,'Barcelona'],['celta',538,'Celta Vigo'],['deportivo',0,'Deportivo La Coruna','coruna'],['elche',797,'Elche'],['espanyol',540,'Espanyol'],['getafe',546,'Getafe'],['levante',539,'Levante'],['malaga',0,'Malaga','malaga'],['osasuna',727,'Osasuna'],['racing',0,'Racing Santander','santander'],['real madrid',541,'Real Madrid'],['real sociedad',548,'Real Sociedad'],['betis',543,'Real Betis'],['sevilla',536,'Sevilla'],['valencia',532,'Valencia'],['villarreal',533,'Villarreal'],['rayo',728,'Rayo Vallecano']]}};
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const XI_VER='j14-2026';
+/* Onces probables de LaLiga, jornada 14 de 2026/27 (analiticafantasy.com) */
+const XI={140:{alaves:['5-3-2','Sivera; Jonny Otto, Tenaglia, Koski, Antonio Blanco, Pablo Ibáñez; Guevara, Rebbach, Angel Pérez; Boyé, Toni Martínez'],
+athletic:['4-2-3-1','Unai Simón; Paredes, Rincón, Laporte, Yuri; De Galarreta, Sancet; Canales, Robert Navarro, Nico Williams; Iñaki Williams'],
+atletico:['4-2-3-1','Oblak; Grimaldo, Hancko, Pubill, Llorente; Hjulmand, Barrios; Kang-in Lee, Baena, Simeone; Julián Álvarez'],
+barcelona:['4-3-3','Joan García; Cancelo, Gerard Martín, Cubarsí, Eric García; Olmo, Frenkie de Jong, Pedri; Raphinha, Gordon, Lamine Yamal'],
+celta:['3-4-3','Radu; Javi Rodríguez, Javi Galán, Javi Rueda; Marcos Alonso, Cáceres, Febas, Ilaix Moriba; Jutglà, Hugo Álvarez, Swedberg'],
+deportivo:['4-3-3','Leo Román; Quagliata, Giménez, Loureiro, Adrià Alti; Amatucci, Casadó, Mario Soriano; Yeremay, Aubameyang, Nsongo'],
+elche:['4-3-3','Dituro; Sangaré, Revivo, Chust, Diangana; Fede Redondo, Gonzalo Villar, Morcillo; Fer Niño, Germán Valera, Cepeda'],
+espanyol:['3-5-2','Fortuño; Cabrera, El Hilali, Hartman; Dolan, Edu Expósito, Pol Lozano, Javier Hernández, Alejandro Santiago; Pere Milla, Roberto'],
+getafe:['5-3-2','David Soria; Mojica, Zaid Romero, Gudelj, Ives Valou, Andrés García; Francho Serrano, Mangala, Terrats; Enes Unal, Satriano'],
+levante:['4-3-3','Ryan; Marc Santos, Mandi, Dela, Nacho Pérez; Oriol Rey, Olasagasti, Reque; Thiago Fernández, Iván Romero, Brugué'],
+malaga:['4-2-3-1','Alfonso Herrero; Puga, Murillo, Aznou, Ángel Recio; Dani Lorenzo, Dotor; Larrubia, Pablo Martínez, Ramón Enríquez; Adrián Niño'],
+osasuna:['4-2-3-1','Sergio Herrera; Diego Rico, Herrando, Boyomo, Rosier; Moncayola, Aimar Oroz; Rubén García, Moi Gómez, Kike Barja; Budimir'],
+racing:['4-2-3-1','Agirrezabala; Pablo Ramón, Pedro Felipe, Belocian, Jorge Salinas; Prati, Iñigo Vicente; Canales, Iván Martín, Luque; Zabiri'],
+'real madrid':['4-2-3-1','Courtois; Cucurella, Huijsen, Konaté, Valverde; Tchouaméni, Bellingham; Diomande, Arda Güler, Bernardo Silva; Mbappé'],
+'real sociedad':['4-2-3-1','Remiro; Sergio Gómez, Zubeldia, Jon Martín, Sarr; Gorrotxategi, Carlos Soler; Guedes, Sucic, Kubo; Oyarzabal'],
+betis:['4-2-3-1','Álvaro Valles; Natan, Bartra, Fran García, Bellerín; Marc Roca, Fornals; Abde Ezzalzouli, Isco, Antony; Cucho Hernández'],
+sevilla:['4-2-3-1','Vlachodimos; Suazo, Kike Salas, Castrín, Juan Iglesias; Agoumé, Fofana; Félix Correia, Guridi, Rubén Vargas; Stassin'],
+valencia:['4-2-3-1','Dimitrievski; Gayà, Copete, Tárrega, Maffeo; Pepelu, Guido Rodríguez; Rioja, Javi Guerra, Dani Raba; Umar Sadiq'],
+villarreal:['4-2-3-1','Gulácsi; Romero, Logan Costa, Renato Veiga, Freeman; Pape Gueye, Comesaña; Buchanan, Moleiro, Mikautadze; Oluwaseyi'],
+rayo:['4-3-3','Audero; Pedrosa, Lejeune, Mujaid, Ratiu; Pathé Ciss, Pedro Díaz, Unai López; Álvaro García, Camello, De Frutos']}};
+function findP(name,ids,PL,used){const cl=v=>norm(v).replace(/[.'-]/g,' ').replace(/\s+/g,' ').trim(),n=cl(name),tk=n.split(' '),first=tk[0],last=tk[tk.length-1];
+ const c=ids.filter(id=>!used.has(id)&&PL[id]),nm=id=>cl(PL[id].name),tok=id=>nm(id).split(' ');
+ return c.find(id=>nm(id)===n)??c.find(id=>{const t=tok(id);return t[t.length-1]===last&&t[0][0]===first[0]})??c.find(id=>nm(id).includes(n))??c.find(id=>tok(id).slice(-1)[0]===last&&tk.length===1)??c.find(id=>tok(id).some(w=>w.length>=4&&tk.includes(w)))}
+function applyXI(lid,teams,PL){const D=XI[lid];if(!D)return;
+ teams.forEach(t=>{const k=Object.keys(D).sort((a,b)=>b.length-a.length).find(k=>norm(t.name).includes(k));if(!k)return;
+  const[f,list]=D[k],rows=formRows(f),names=list.split(/[;,]/).map(x=>x.trim()).filter(Boolean),used=new Set(),xi=[];let i=0;
+  rows.forEach((n,ri)=>{for(let c=1;c<=n;c++){const id=findP(names[i++]||'',t.squad,PL,used);if(id!=null){used.add(id);xi.push({pid:id,row:ri+1,col:c})}}});
+  if(xi.length<7)return;t.formation=f;t.xi=xi;t.real='prob';fillXI(t,PL)})}
+function rerare(teams,PL){const xi=new Set(teams.flatMap(t=>t.xi.map(x=>x.pid)));Object.values(PL).forEach(p=>{if(p.r==='rara'&&!xi.has(p.id))p.r='comun';else if(p.r==='comun'&&xi.has(p.id))p.r='rara'})}
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -254,12 +285,13 @@ async function loadLeague(lid){
   const star=new Set(),epic=new Set();
   if(!stale)try{(await api(`players/topscorers?league=${lid}&season=${s}`)).slice(0,20).forEach(x=>star.add(x.player.id))}catch(e){}
   if(!stale)try{(await api(`players/topassists?league=${lid}&season=${s}`)).slice(0,20).forEach(x=>epic.add(x.player.id))}catch(e){}
+  applyXI(lid,teams,players);
   teams.forEach(tm=>{if(!tm.squad.length)return;if(!tm.xi.length)autoXI(tm,players);else fillXI(tm,players);tm.xi.forEach(x=>players[x.pid].r='rara')});
   let st=0;Object.values(players).forEach(p=>{if(star.has(p.id)){p.r='leyenda';st++}else if(epic.has(p.id))p.r='epica'});
   if(!st)teams.forEach(tm=>{const a=tm.xi.filter(x=>x.row===formRows(tm.formation).length);if(a[0])players[a[0].pid].r='leyenda';const m=tm.xi.find(x=>x.row===3);if(m&&players[m.pid].r!=='leyenda')players[m.pid].r='epica'});
   S.leagues[lid]={id:lid,name:meta.n,season:s,label:CUR[lid]?CUR[lid].season:null,loadedAt:Date.now(),teams:teams.filter(x=>x.squad.length),players};
   if(S.leagues.demo){delete S.leagues.demo;S.owned={};S.pasted={};S.pending=[];S.repes=0}
-  save();idx();const tn=S.leagues[lid].teams.length;
+  S.xiVer=XI_VER;save();idx();const tn=S.leagues[lid].teams.length;
   prog(1,`${meta.n} lista: ${tn} equipos, ${Object.keys(players).length} jugadores`+(missing.length?`. No encontrados: ${missing.join(', ')}.`:'')+(fails.length?`. Sin plantilla: ${fails.join(', ')}. Pulsa Actualizar otra vez más tarde.`:''));
   toast(`${meta.n}: ${tn} equipos`);setTimeout(()=>$('#dl').classList.add('hide'),fails.length||missing.length?25000:4000);
  }catch(e){prog(null,'Error: '+e.message);setTimeout(()=>$('#dl').classList.add('hide'),9000)}
@@ -359,7 +391,7 @@ function vTeam(){const t=T[teamId];if(!t)return vAlbum();const rows=formRows(t.f
  const bench=PORD.map(pos=>{const ids=t.squad.filter(id=>!xiIds.has(id)&&P[id].pos===pos).sort((a,b)=>(P[a].number||99)-(P[b].number||99));return ids.length?`<h3>${PNAME[pos]}</h3><div class="bench">${ids.map(slotHTML).join('')}</div>`:''}).join('');
  return`<div class="wrap"><button class="btn sm ghost" data-go="album">← Álbum</button>
  <div class="row2" style="margin:14px 0" ><span class="th" style="--tc:${tc(t)}">${logo(t)}</span><div style="flex:1"><h1 style="font-size:32px">${esc(t.name)}</h1><span class="mute small">${h}/${t.squad.length} pegados</span></div></div>
- <h2>Alineación titular · ${esc(t.formation||'4-3-3')}</h2><p class="small mute">${t.real?'Once del último partido de liga.':'Once orientativo (la API no dio la alineación).'}</p>${pitch}
+ <h2>Alineación titular · ${esc(t.formation||'4-3-3')}</h2><p class="small mute">${t.real==='prob'?'Once probable de la última jornada.':t.real?'Once del último partido de liga.':'Once orientativo (la API no dio la alineación).'}</p>${pitch}
  <h2>Banquillo</h2>${bench}</div>`}
 function vAjustes(){return`<div class="wrap"><h1>Ajustes</h1>
  <h2>Clave de API-Football</h2>
@@ -423,6 +455,7 @@ function showCard(id){const p=P[id],t=T[p.teamId];modal(`<div class="big">${card
 document.addEventListener('error',e=>{const t=e.target;if(t.tagName!=='IMG')return;if(t.classList.contains('ph'))t.outerHTML=SIL;else if(t.classList.contains('lg'))t.style.visibility='hidden'},true);
 document.addEventListener('pointermove',e=>{const c=e.target.closest('.card');if(!c)return;const r=c.getBoundingClientRect();c.style.setProperty('--mx',((e.clientX-r.left)/r.width*100)+'%');c.style.setProperty('--my',((e.clientY-r.top)/r.height*100)+'%')});
 window.addEventListener('deviceorientation',e=>{if(e.gamma==null)return;const s=document.documentElement.style;s.setProperty('--mx',(50+e.gamma*1.6)+'%');s.setProperty('--my',(50+(e.beta-45)*1.4)+'%')});
+if(S.xiVer!==XI_VER&&S.leagues[140]){const L=S.leagues[140];applyXI(140,L.teams,L.players);rerare(L.teams,L.players);S.xiVer=XI_VER;save();idx()}
 if(!S.gift1){S.gift1=1;S.extra+=10;save();setTimeout(()=>toast('¡Regalo de estreno: 10 sobres extra!'),600)}
 setInterval(()=>{if(view==='sobres'&&$('#ov').classList.contains('hide'))render()},60000);
 render();

@@ -226,8 +226,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const BALL='<svg class="ball" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#f2f4f8"/><path d="M50 30l17 12-6 20H39l-6-20z" fill="#0b0d12"/><path d="M50 4v26M67 42l27-6M61 62l14 24M39 62 25 86M33 42 6 36" stroke="#0b0d12" stroke-width="4"/></svg>';
 const SIL='<svg class="ph" viewBox="0 0 100 120" preserveAspectRatio="xMidYMax meet"><circle cx="50" cy="44" r="20" fill="#ffffff38"/><path d="M10 120c2-28 19-44 40-44s38 16 40 44z" fill="#ffffff38"/></svg>';
 
-function blank(){return{key:'',leagues:{},owned:{},pasted:{},pending:[],opened:{},repes:0,extra:0,unlocked:0,packs:0}}
-function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j)return Object.assign(blank(),j)}catch(e){}return blank()}
+function blank(){return{key:'',leagues:{},owned:{},pasted:{},pending:[],opened:{},repes:0,extra:0,unlocked:0,packs:0,op:{},ex:{},gift:{},sobL:null}}
+function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j)return migrate(Object.assign(blank(),j))}catch(e){}return blank()}
+/* Sobres por liga: cada liga tiene su contador del día, sus extra y su regalo de estreno. Pasa lo antiguo (común) a LaLiga. */
+function migrate(s){s.op=s.op||{};s.ex=s.ex||{};s.gift=s.gift||{};const f=s.leagues&&s.leagues.demo&&!s.leagues[140]?'demo':140;
+ if(s.extra){s.ex[f]=(s.ex[f]||0)+s.extra;s.extra=0}if(s.opened&&Object.keys(s.opened).length){s.op[f]=Object.assign({},s.opened,s.op[f]||{});s.opened={}}
+ if(s.gift1&&f===140)s.gift[140]=1;return s}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Este navegador no deja guardar el progreso')}}
 let S=load(),P={},T={},view='sobres',teamId=null,albumL=null,sel=null,busy=false,cur=null,resetArm=0;
 
@@ -316,7 +320,7 @@ async function loadLeague(lid){
   if(!st)teams.forEach(tm=>{const a=tm.xi.filter(x=>x.row===formRows(tm.formation).length);if(a[0])players[a[0].pid].r='leyenda';const m=tm.xi.find(x=>x.row===3);if(m&&players[m.pid].r!=='leyenda')players[m.pid].r='epica'});
   S.leagues[lid]={id:lid,name:meta.n,season:s,label:CUR[lid]?CUR[lid].season:null,loadedAt:Date.now(),teams:teams.filter(x=>x.squad.length),players};
   if(S.leagues.demo){delete S.leagues.demo;S.owned={};S.pasted={};S.pending=[];S.repes=0}
-  S.xiVer=XI_VER;save();idx();const tn=S.leagues[lid].teams.length;
+  S.xiVer=XI_VER;save();idx();giftCheck();const tn=S.leagues[lid].teams.length;
   prog(1,`${meta.n} lista: ${tn} equipos, ${Object.keys(players).length} jugadores`+(missing.length?`. No encontrados: ${missing.join(', ')}.`:'')+(fails.length?`. Sin plantilla: ${fails.join(', ')}. Pulsa Actualizar otra vez más tarde.`:''));
   toast(`${meta.n}: ${tn} equipos`);setTimeout(()=>$('#dl').classList.add('hide'),fails.length||missing.length?25000:4000);
  }catch(e){prog(null,'Error: '+e.message);setTimeout(()=>$('#dl').classList.add('hide'),9000)}
@@ -325,32 +329,35 @@ async function loadLeague(lid){
 /* ---------- sobres ---------- */
 function dayKey(){const x=new Date(Date.now()-DAY_START*3600e3);return x.getFullYear()+'-'+(x.getMonth()+1)+'-'+x.getDate()}
 function quota(){const h=new Date().getHours();return MORNING+((h>=AFT_HOUR||h<DAY_START)?AFTERNOON:0)}
-function packsNow(){return Math.max(0,quota()-(S.opened[dayKey()]||0))+S.extra}
+function packsNow(lid){if(lid==null)lid=curL();const o=(S.op[lid]||{})[dayKey()]||0;return Math.max(0,quota()-o)+(S.ex[lid]||0)}
+function curL(){const a=activeL();return a.includes(S.sobL)?S.sobL:a[0]}
+function giftCheck(){const nw=activeL().filter(l=>l!=='demo'&&S.leagues[l]&&!S.gift[l]);if(!nw.length)return;
+ nw.forEach(l=>{S.gift[l]=1;S.ex[l]=(S.ex[l]||0)+10});save();setTimeout(()=>toast(`¡Regalo de estreno: 10 sobres de ${nw.map(l=>S.leagues[l].name).join(' y 10 de ')}!`),600)}
 function schedule(){const h=new Date().getHours();
  if(h>=DAY_START&&h<AFT_HOUR){const m=(AFT_HOUR-h)*60-new Date().getMinutes();return`Los ${AFTERNOON} de la tarde llegan a las ${AFT_HOUR}:00 (faltan ${Math.floor(m/60)} h ${m%60} min)`}
  return`Mañana a las ${DAY_START}:00 llegan ${MORNING} sobres nuevos`}
-function genPack(){const pl=pool(),own=pl.filter(id=>S.owned[id]),un=pl.filter(id=>!S.owned[id]);
+function genPack(lid){const pl=lpids(lid),own=pl.filter(id=>S.owned[id]),un=pl.filter(id=>!S.owned[id]);
  const rate=.15*(1-.5*(own.length/pl.length)),out=[];
  for(let i=0;i<PACK_SIZE;i++){const av=un.filter(id=>!out.includes(id));let id;
   if(av.length&&(!own.length||Math.random()>=rate))id=av[Math.random()*av.length|0];
   else{const src=own.length?own:pl;id=src[Math.random()*src.length|0]}
   out.push(id)}
  return out.sort((a,b)=>RORD.indexOf(P[a].r)-RORD.indexOf(P[b].r)).map(id=>({id,rep:false}))}
-function commit(cards){const dk=dayKey();
- if((S.opened[dk]||0)<quota())S.opened[dk]=(S.opened[dk]||0)+1;else S.extra=Math.max(0,S.extra-1);
- Object.keys(S.opened).filter(k=>k!==dk).forEach(k=>delete S.opened[k]);
+function commit(cards,lid){const dk=dayKey(),o=S.op[lid]=S.op[lid]||{};
+ if((o[dk]||0)<quota())o[dk]=(o[dk]||0)+1;else S.ex[lid]=Math.max(0,(S.ex[lid]||0)-1);
+ Object.keys(o).filter(k=>k!==dk).forEach(k=>delete o[k]);
  cards.forEach(c=>{if(S.owned[c.id]){c.rep=true;S.owned[c.id]++;S.repes++}else{S.owned[c.id]=1;S.pending.push(c.id)}});
  S.packs++;save()}
-function openPack(){if(packsNow()<1||!pool().length)return;
- const cards=genPack(),best=P[cards[cards.length-1].id].r,ov=$('#ov');
- cur={cards,flipped:0,torn:false,gl:RCOL[best]};
- const lname=activeL().map(l=>S.leagues[l].name).join(' · ');
+function openPack(){const lid=curL();if(packsNow(lid)<1||!lpids(lid).length)return;
+ const cards=genPack(lid),best=P[cards[cards.length-1].id].r,ov=$('#ov');
+ cur={cards,lid,flipped:0,torn:false,gl:RCOL[best]};
+ const lname=S.leagues[lid].name;
  ov.innerHTML=`<div class="stage"><div class="pack" id="pk" style="--gl:${cur.gl}"><div class="strip"></div><div class="pbody">${BALL}<div class="pt">CROMOS</div><div class="pl">${esc(lname)}</div><div class="pc">${PACK_SIZE} cromos</div></div></div><p class="hint">Desliza la tira de arriba o toca para abrir</p></div>`;
  ov.classList.remove('hide');const pk=$('#pk');let x0=null;
  pk.addEventListener('pointerdown',e=>{x0=e.clientX});
  pk.addEventListener('pointermove',e=>{if(x0!=null&&Math.abs(e.clientX-x0)>45)tear()});
  pk.addEventListener('click',tear)}
-function tear(){if(!cur||cur.torn)return;cur.torn=true;commit(cur.cards);$('#pk').classList.add('torn');vib(35);tone(180,.35,'sawtooth',.05);
+function tear(){if(!cur||cur.torn)return;cur.torn=true;commit(cur.cards,cur.lid);$('#pk').classList.add('torn');vib(35);tone(180,.35,'sawtooth',.05);
  setTimeout(()=>{tone(520,.5,'sine',.07);showReveal()},700)}
 function showReveal(){const ov=$('#ov');
  ov.innerHTML=`<div class="flash" style="--gl:${cur.gl}"></div><div class="rv"><p class="cnt" id="cnt">Toca cada cromo para girarlo · 0/${PACK_SIZE}</p><div class="reel" id="reel">${cur.cards.map((c,i)=>{const p=P[c.id];return`<div class="flip" data-flip="${i}" style="--i:${i};--gl:${RCOL[p.r]}"><div class="fi"><div class="fb r-${p.r}">${BALL}</div><div class="ff">${cardHTML(p)}<span class="badge ${c.rep?'rep':'new'}">${c.rep?'REPE':'NUEVO'}</span></div></div></div>`}).join('')}</div><div class="rvb"><button class="btn ghost" data-act="flipall">Girar todos</button><button class="btn pri" data-act="done" id="done" disabled>Guardar</button></div></div>`}
@@ -373,10 +380,10 @@ function paste(id){S.pasted[id]=1;S.pending=S.pending.filter(x=>x!==id);
  const nx=S.pending.find(x=>P[x]&&P[x].teamId===P[id].teamId);sel=nx??null;save();render();
  const el=document.querySelector(`[data-slot="${id}"]`);if(el){el.classList.add('stick');setTimeout(()=>burst(el,RCOL[P[id].r],12),250)}
  vib(25);tone(700,.15,'sine',.06);
- if(!sel&&!S.pending.some(x=>P[x]&&P[x].teamId===P[id].teamId)){const t=T[P[id].teamId];if(t.squad.every(x=>S.pasted[x])){S.extra++;save();toast(`¡${t.name} completo! Sobre extra de regalo`);render()}}
+ if(!sel&&!S.pending.some(x=>P[x]&&P[x].teamId===P[id].teamId)){const t=T[P[id].teamId];if(t.squad.every(x=>S.pasted[x])){S.ex[t.lid]=(S.ex[t.lid]||0)+1;save();toast(`¡${t.name} completo! Sobre extra de la ${S.leagues[t.lid].name}`);render()}}
  checkUnlock()}
 function checkUnlock(){if(S.unlocked>=LEAGUES.length-1)return;const c=LEAGUES[S.unlocked];if(!S.leagues[c.id])return;
- const ids=lpids(c.id);if(ids.filter(id=>S.pasted[id]).length/ids.length>=.8){S.unlocked++;save();const n=LEAGUES[S.unlocked];toast(`¡Desbloqueada la ${n.n}!`);if(S.key&&!S.leagues[n.id])loadLeague(n.id);render()}}
+ const ids=lpids(c.id);if(ids.filter(id=>S.pasted[id]).length/ids.length>=.8){S.unlocked++;save();const n=LEAGUES[S.unlocked];toast(`¡Desbloqueada la ${n.n}!`);if(S.key&&!S.leagues[n.id])loadLeague(n.id);giftCheck();render()}}
 
 /* ---------- vistas ---------- */
 function tc(t){return t?t.color:'#333'}
@@ -386,13 +393,14 @@ function cardHTML(p){const t=T[p.teamId];
  const ph=p.photo?`<img class="ph" src="${esc(p.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:SIL;
  return`<div class="card r-${p.r}" data-card="${p.id}"><div class="cin"><div class="ctop"><span class="num">${esc(p.number??'')}</span><span class="pos">${POS[p.pos]}</span></div><div class="pw" style="--tc:${tc(t)}">${ph}${LEAD[p.id]?`<div class="lead">${esc(LEAD[p.id][0])}${LEAD[p.id].length>1?` +${LEAD[p.id].length-1}`:''}</div>`:''}</div><div class="nm">${esc(p.name)}</div><div class="ft">${logo(t)}<span>${esc(t?t.name:'')}</span><span class="rr">${RAR[p.r]}</span></div></div><div class="holo"></div></div>`}
 function lpct(lid){const ids=lpids(lid);return{have:ids.filter(id=>S.pasted[id]).length,tot:ids.length}}
-function vSobres(){const n=packsNow(),pl=pool(),own=pl.filter(id=>S.owned[id]).length,demo=!!S.leagues.demo&&activeL()[0]==='demo';
+function vSobres(){const lid=curL(),n=packsNow(lid),pl=lpids(lid),AL=activeL(),own=pl.filter(id=>S.owned[id]).length,demo=!!S.leagues.demo&&activeL()[0]==='demo';
  const nextL=LEAGUES[S.unlocked],missing=!S.leagues[nextL.id]&&S.key;
  return`<div class="wrap">
  ${demo?`<div class="panel small" style="border-color:var(--acc)"><b>Modo demo</b> con jugadores inventados y siluetas. Pega tu clave en <a href="#" data-go="ajustes" style="color:var(--acc)">Ajustes</a> para descargar LaLiga real con fotos.</div>`:''}
  ${missing?`<div class="panel row2" style="margin-top:10px"><span style="flex:1">La ${nextL.n} aún no está descargada.</span><button class="btn sm pri" data-act="dl" data-l="${nextL.id}">Descargar</button></div>`:''}
- <section class="hero"><div class="pack" data-act="open"><div class="strip"></div><div class="pbody">${BALL}<div class="pt">CROMOS</div><div class="pc">${PACK_SIZE} cromos</div></div></div>
- <div><h1>${n?`Tienes ${n} sobre${n>1?'s':''}`:'Sin sobres ahora'}</h1><p class="mute">${schedule()}</p><p class="small mute">${MORNING} por la mañana y ${AFTERNOON} por la tarde${S.extra?` · ${S.extra} extra`:''}</p>
+ ${AL.length>1?`<div class="row2" style="margin:12px 0 4px">${AL.map(l=>`<button class="btn sm ${l===lid?'pri':'ghost'}" data-act="sobl" data-l="${l}">${esc(S.leagues[l].name)} · ${packsNow(l)}</button>`).join('')}</div>`:''}
+ <section class="hero"><div class="pack" data-act="open"><div class="strip"></div><div class="pbody">${BALL}<div class="pt">CROMOS</div><div class="pl">${esc(S.leagues[lid]?S.leagues[lid].name:'')}</div><div class="pc">${PACK_SIZE} cromos</div></div></div>
+ <div><h1>${n?`Tienes ${n} sobre${n>1?'s':''}`:'Sin sobres ahora'}</h1>${AL.length>1?`<p><b>${esc(S.leagues[lid].name)}</b></p>`:''}<p class="mute">${schedule()}</p><p class="small mute">${MORNING} por la mañana y ${AFTERNOON} por la tarde${AL.length>1?' de cada liga':''}${S.ex[lid]?` · ${S.ex[lid]} extra`:''}</p>
  <button class="btn pri" data-act="open" style="margin-top:10px" ${n&&pl.length?'':'disabled'}>Abrir sobre</button></div></section>
  <div class="stats"><div class="stat"><b>${own}<small class="mute" style="font-size:16px">/${pl.length}</small></b><span>Cromos</span></div>
  <div class="stat" data-go="pegar" style="cursor:pointer"><b>${S.pending.length}</b><span>Por pegar</span></div><div class="stat"><b>${S.repes}</b><span>Repes</span></div></div>
@@ -463,23 +471,24 @@ document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g
  else if(act==='close'&&e.target===a){$('#ov').classList.add('hide')}
  else if(act==='unsel'){sel=null;render()}
  else if(act==='pasteall'){S.pending.filter(id=>P[id]).forEach(id=>S.pasted[id]=1);S.pending=[];sel=null;save();render();toast('Todos pegados');checkUnlock()}
- else if(act==='swap10'){if(S.repes>=10){S.repes-=10;S.extra++;save();render();toast('Sobre extra conseguido')}}
+ else if(act==='swap10'){if(S.repes>=10){const l=curL();S.repes-=10;S.ex[l]=(S.ex[l]||0)+1;save();render();toast(`Sobre extra de la ${S.leagues[l].name}`)}}
+ else if(act==='sobl'){S.sobL=isNaN(a.dataset.l)?a.dataset.l:+a.dataset.l;save();render()}
  else if(act==='swap5'){if(S.repes<5)return;const un=pool().filter(id=>!S.owned[id]).sort((x,y)=>T[P[x].teamId].name.localeCompare(T[P[y].teamId].name)||(P[x].number||99)-(P[y].number||99));
   if(!un.length){toast('Ya los tienes todos');return}
   modal(`<h2>Elige un cromo</h2><div class="list">${un.map(id=>`<button data-pick="${id}"><b>${esc(P[id].name)}</b> <span class="mute small">· ${esc(P[id].number??'')} ${POS[P[id].pos]} · ${esc(T[P[id].teamId].name)}</span></button>`).join('')}</div><button class="btn ghost" data-act="close">Cancelar</button>`)}
  else if(act==='savekey'){S.key=$('#k').value.trim();save();if(!S.key){toast('Clave borrada');render();return}toast('Clave guardada');if(!S.leagues[140])loadLeague(140);else render()}
  else if(act==='dl')loadLeague(+a.dataset.l);
- else if(act==='unlock'){const i=+a.dataset.i;S.unlocked=Math.max(S.unlocked,i);save();render();const l=LEAGUES[i];if(!S.leagues[l.id])loadLeague(l.id)}
+ else if(act==='unlock'){const i=+a.dataset.i;S.unlocked=Math.max(S.unlocked,i);save();giftCheck();render();const l=LEAGUES[i];if(!S.leagues[l.id])loadLeague(l.id)}
  else if(act==='backup')backup();
  else if(act==='reset'){if(!resetArm){resetArm=1;render();setTimeout(()=>{resetArm=0;if(view==='ajustes')render()},4000);return}
-  resetArm=0;Object.assign(S,{owned:{},pasted:{},pending:[],repes:0,extra:0,unlocked:0,packs:0,opened:{}});sel=null;save();render();toast('Colección vacía')}});
+  resetArm=0;Object.assign(S,{owned:{},pasted:{},pending:[],repes:0,extra:0,unlocked:0,packs:0,opened:{},op:{},ex:{}});sel=null;save();render();toast('Colección vacía')}});
 function backup(){const data=Object.assign({},S,{key:''});data.app='cromos';data.version=1;data.savedAt=Date.now();
  const d=new Date(),name=`cromos-copia-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`;
  try{const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
   S.lastBackup=Date.now();save();render();toast('Copia guardada en Descargas')}catch(e){toast('No se pudo guardar la copia')}}
 document.addEventListener('change',e=>{if(e.target.id!=='restore'||!e.target.files[0])return;const f=e.target.files[0];
  f.text().then(t=>{const j=JSON.parse(t);if(j.app!=='cromos'||!j.leagues||!j.owned)throw 0;const key=S.key;
-  S=Object.assign(blank(),j,{key:key||''});delete S.app;delete S.version;delete S.savedAt;sel=null;save();render();toast(`Colección restaurada (${Object.keys(S.owned).length} cromos)`)})
+  S=migrate(Object.assign(blank(),j,{key:key||''}));delete S.app;delete S.version;delete S.savedAt;sel=null;save();render();toast(`Colección restaurada (${Object.keys(S.owned).length} cromos)`)})
  .catch(()=>toast('Ese archivo no es una copia de la app'));e.target.value=''});
 setTimeout(()=>{if(Object.keys(S.owned).length>20&&(!S.lastBackup||Date.now()-S.lastBackup>7*864e5))toast('Hace tiempo que no guardas copia: Ajustes → Guardar copia')},3000);
 function showCard(id){const p=P[id],t=T[p.teamId];modal(`<div class="big">${cardHTML(p)}</div><div class="info"><h2 style="margin:0">${esc(p.name)}</h2><p class="mute">${PNAME[p.pos].slice(0,-1)} · ${esc(t.name)}${p.age?` · ${esc(p.age)} años`:''}${S.owned[id]>1?` · ${S.owned[id]-1} repe${S.owned[id]>2?'s':''}`:''}</p>${(()=>{const tl=TLEAD[p.teamId]||{};const r=SCAT.filter(([c])=>tl[c]&&tl[c].ids.includes(id)).map(([c,lab])=>`${lab}: ${tl[c].txt}`);return r.length?`<p style="color:var(--c-leyenda);font-weight:700">${esc(r.join(' · '))}</p>`:''})()}<p class="small mute">Toca fuera para cerrar</p></div>`)}
@@ -487,7 +496,7 @@ document.addEventListener('error',e=>{const t=e.target;if(t.tagName!=='IMG')retu
 document.addEventListener('pointermove',e=>{const c=e.target.closest('.card');if(!c)return;const r=c.getBoundingClientRect();c.style.setProperty('--mx',((e.clientX-r.left)/r.width*100)+'%');c.style.setProperty('--my',((e.clientY-r.top)/r.height*100)+'%')});
 window.addEventListener('deviceorientation',e=>{if(e.gamma==null)return;const s=document.documentElement.style;s.setProperty('--mx',(50+e.gamma*1.6)+'%');s.setProperty('--my',(50+(e.beta-45)*1.4)+'%')});
 if(S.xiVer!==XI_VER){Object.keys(XI).forEach(lid=>{const L=S.leagues[lid];if(L){applyXI(lid,L.teams,L.players);rerare(L.teams,L.players)}});S.xiVer=XI_VER;save();idx()}
-if(!S.gift1){S.gift1=1;S.extra+=10;save();setTimeout(()=>toast('¡Regalo de estreno: 10 sobres extra!'),600)}
+giftCheck();
 setInterval(()=>{if(view==='sobres'&&$('#ov').classList.contains('hide'))render()},60000);
 render();
 }
